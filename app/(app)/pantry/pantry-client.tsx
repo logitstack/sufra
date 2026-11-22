@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { addPantryItem, updatePantryItem, deletePantryItem, setPantryItemStatus, setTrackingMode } from './actions';
 import type { PantryRow } from './page';
-import { STATUS_LABEL, type PantryStatus } from '@/app/lib/units';
+import { STATUS_LABEL, type PantryStatus, type TrackingMode } from '@/app/lib/units';
 
 const CATEGORY_ORDER = ['spice', 'produce', 'protein', 'dairy', 'grain', 'pantry', 'condiment', 'other'];
 const CATEGORY_LABELS: Record<string, string> = {
@@ -274,6 +274,8 @@ function PantryRowEditor({ row, onChange }: { row: PantryRow; onChange: () => vo
 
 function AddPantryModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState('');
+  const [mode, setMode] = useState<TrackingMode>('measured');
+  const [status, setStatus] = useState<PantryStatus>('have');
   const [quantity, setQuantity] = useState('1');
   const [unit, setUnit] = useState('');
   const [exp, setExp] = useState('');
@@ -285,8 +287,10 @@ function AddPantryModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
     try {
       await addPantryItem({
         ingredient_name: name,
+        tracking_mode: mode,
         quantity: parseFloat(quantity) || 0,
         unit: unit || null,
+        status,
         expiration_date: exp || null
       });
       onSaved();
@@ -313,29 +317,66 @@ function AddPantryModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
               autoFocus
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[10px] tracking-eyebrow uppercase text-beige-700 mb-1.5">Quantity</label>
-              <input
-                type="number"
-                step="any"
-                value={quantity}
-                onChange={e => setQuantity(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-beige-200 rounded-sm text-sm tnum focus:outline-none focus:border-maroon-700 focus:ring-1 focus:ring-maroon-700 transition"
-              />
+          <div>
+            <label className="block text-[10px] tracking-eyebrow uppercase text-beige-700 mb-1.5">Track by</label>
+            <div className="grid grid-cols-2 gap-1">
+              {([['measured', 'Amount'], ['status', 'Running low / out']] as const).map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMode(m)}
+                  className={`px-3 py-2 text-sm rounded-sm border transition ${mode === m ? 'bg-maroon-900 border-maroon-900 text-beige-50' : 'bg-white border-beige-200 text-maroon-900 hover:border-maroon-700'}`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-            <div>
-              <label className="block text-[10px] tracking-eyebrow uppercase text-beige-700 mb-1.5">Unit</label>
-              <select
-                value={unit}
-                onChange={e => setUnit(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-beige-200 rounded-sm text-sm focus:outline-none focus:border-maroon-700 focus:ring-1 focus:ring-maroon-700 transition"
-              >
-                {UNITS.map(u => <option key={u} value={u}>{u ? u.replace('_', ' ') : 'count'}</option>)}
-              </select>
-            </div>
+            <p className="text-[11px] text-beige-700 mt-1.5">
+              {mode === 'measured'
+                ? 'Cooking deducts what the recipe uses.'
+                : "Cooking doesn't deduct it. You mark it running low or out yourself."}
+            </p>
           </div>
-          <p className="text-[11px] text-beige-700 -mt-2">Spices, sauces and staples like oil and eggs are tracked as have it, running low or out, so their amount is ignored.</p>
+          {mode === 'measured' ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[10px] tracking-eyebrow uppercase text-beige-700 mb-1.5">Quantity</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={quantity}
+                  onChange={e => setQuantity(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-beige-200 rounded-sm text-sm tnum focus:outline-none focus:border-maroon-700 focus:ring-1 focus:ring-maroon-700 transition"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] tracking-eyebrow uppercase text-beige-700 mb-1.5">Unit</label>
+                <select
+                  value={unit}
+                  onChange={e => setUnit(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-beige-200 rounded-sm text-sm focus:outline-none focus:border-maroon-700 focus:ring-1 focus:ring-maroon-700 transition"
+                >
+                  {UNITS.map(u => <option key={u} value={u}>{u ? u.replace('_', ' ') : 'count'}</option>)}
+                </select>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-[10px] tracking-eyebrow uppercase text-beige-700 mb-1.5">Status</label>
+              <div className="grid grid-cols-3 gap-1">
+                {(['have', 'low', 'out'] as const).map(st => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatus(st)}
+                    className={`px-3 py-2 text-sm rounded-sm border transition ${status === st ? 'bg-maroon-900 border-maroon-900 text-beige-50' : 'bg-white border-beige-200 text-maroon-900 hover:border-maroon-700'}`}
+                  >
+                    {STATUS_LABEL[st]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div>
             <label className="block text-[10px] tracking-eyebrow uppercase text-beige-700 mb-1.5">Expiration (optional)</label>
             <input

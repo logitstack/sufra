@@ -18,14 +18,34 @@ function stored(quantity: number, unit: string | null, ing: Parameters<typeof to
     : { quantity_on_hand: quantity, unit };
 }
 
+/** Record this user's tracking mode choice for an ingredient. */
+async function saveTrackingMode(
+  supabase: ReturnType<typeof createServerSupabase>,
+  userId: string,
+  ingredientId: string,
+  mode: TrackingMode
+) {
+  const { error } = await supabase.from('user_ingredient_modes').upsert({
+    user_id: userId,
+    ingredient_id: ingredientId,
+    tracking_mode: mode,
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'user_id,ingredient_id' });
+  if (error) throw new Error(error.message);
+}
+
 /**
  * Add or update a pantry item by ingredient name.
  * Resolves the canonical ingredient (aliases, then Claude), then upserts the pantry row.
+ * The chosen tracking mode is saved for the ingredient when it differs from
+ * the one it would get anyway, so category defaults keep applying otherwise.
  */
 export async function addPantryItem(input: {
   ingredient_name: string;
+  tracking_mode: TrackingMode;
   quantity: number;
   unit: string | null;
+  status: PantryStatus;
   expiration_date: string | null;
 }) {
   const supabase = createServerSupabase();
@@ -35,12 +55,15 @@ export async function addPantryItem(input: {
   if (!input.ingredient_name.trim()) throw new Error('Ingredient name is required');
 
   const ingredientId = await resolveIngredient(supabase, input.ingredient_name);
-  const ing = (await loadIngredientUnits(supabase, [ingredientId], user.id)).get(ingredientId);
-  if (!ing) throw new Error('Could not load ingredient');
+  const loaded = (await loadIngredientUnits(supabase, [ingredientId], user.id)).get(ingredientId);
+  if (!loaded) throw new Error('Could not load ingredient');
+  if (loaded.tracking_mode !== input.tracking_mode) {
+    await saveTrackingMode(supabase, user.id, ingredientId, input.tracking_mode);
+  }
+  const ing = { ...loaded, tracking_mode: input.tracking_mode };
 
-  // Spices, sauces and other status-tracked items only need "have it".
   if (ing.tracking_mode === 'status') {
-    await setPantryStatus(supabase, user.id, ing, 'have', { purchased: true });
+    await setPantryStatus(supabase, user.id, ing, input.status, { purchased: input.status === 'have' });
     if (input.expiration_date) {
       await supabase.from('pantry').update({ expiration_date: input.expiration_date })
         .eq('user_id', user.id).eq('ingredient_id', ingredientId);
@@ -116,13 +139,7 @@ export async function setTrackingMode(ingredientId: string, mode: TrackingMode) 
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error('Not authenticated');
 
-  const { error } = await supabase.from('user_ingredient_modes').upsert({
-    user_id: user.id,
-    ingredient_id: ingredientId,
-    tracking_mode: mode,
-    updated_at: new Date().toISOString()
-  }, { onConflict: 'user_id,ingredient_id' });
-  if (error) throw new Error(error.message);
+  await saveTrackingMode(supabase, user.id, ingredientId, mode);
 
   if (mode === 'status') {
     const { data: row } = await supabase
