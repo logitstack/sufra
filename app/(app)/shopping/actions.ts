@@ -160,11 +160,15 @@ export async function finalizeShoppingList(listId: string, choices: ReviewChoice
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error('Not authenticated');
 
-  const { data: list } = await supabase
+  // shopping_items has two foreign keys to ingredients (ingredient_id and
+  // substitute_ingredient_id), so the embed must name which one to follow.
+  // Without the hint PostgREST refuses the query as ambiguous.
+  const { data: list, error: listError } = await supabase
     .from('shopping_lists')
-    .select('id, plan_id, shopping_items ( id, ingredient_id, section, suggestions, ingredients ( canonical_name ) )')
+    .select('id, plan_id, shopping_items ( id, ingredient_id, section, suggestions, ingredients!ingredient_id ( canonical_name ) )')
     .eq('id', listId)
     .single();
+  if (listError) console.error('finalizeShoppingList: load failed', listError);
   if (!list) throw new Error('List not found');
 
   const items = (list.shopping_items ?? []) as unknown as Array<{
