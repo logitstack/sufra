@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { shareRecipe, deleteRecipe, forkRecipe } from './actions';
+import { shareRecipe, deleteRecipe, forkRecipe, enableShareLink, disableShareLink } from './actions';
 import { cookRecipe, setPantryItemStatus, type CookedStatusItem } from '@/app/(app)/pantry/actions';
 import { STATUS_LABEL, type PantryStatus } from '@/app/lib/units';
 
@@ -11,11 +11,15 @@ export default function RecipeActions({
   recipeId,
   isOwner,
   shareCount,
+  shareToken,
+  recipeName,
   defaultServings
 }: {
   recipeId: string;
   isOwner: boolean;
   shareCount: number;
+  shareToken: string | null;
+  recipeName: string;
   defaultServings: number;
 }) {
   const router = useRouter();
@@ -26,6 +30,9 @@ export default function RecipeActions({
   const [shareStatus, setShareStatus] = useState<'idle' | 'sending' | 'done' | 'error'>('idle');
   const [shareError, setShareError] = useState('');
   const [forking, setForking] = useState(false);
+  const [linkToken, setLinkToken] = useState(shareToken);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [servingsMade, setServingsMade] = useState(String(defaultServings));
   const [cooking, setCooking] = useState(false);
   const [cookDone, setCookDone] = useState(false);
@@ -44,6 +51,37 @@ export default function RecipeActions({
       setShareStatus('error');
       setShareError(err instanceof Error ? err.message : 'Share failed');
     }
+  }
+
+  const shareUrl = linkToken && typeof window !== 'undefined' ? `${window.location.origin}/s/${linkToken}` : '';
+
+  async function handleLinkToggle() {
+    setLinkBusy(true);
+    setShareError('');
+    try {
+      if (linkToken) {
+        await disableShareLink(recipeId);
+        setLinkToken(null);
+      } else {
+        setLinkToken(await enableShareLink(recipeId));
+      }
+      router.refresh();
+    } catch (err) {
+      setShareError(err instanceof Error ? err.message : 'Could not update link');
+    }
+    setLinkBusy(false);
+  }
+
+  async function handleCopyLink() {
+    if (!shareUrl) return;
+    // Phones get the native share sheet (Messages, WhatsApp...); desktops copy.
+    if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+      try { await navigator.share({ title: recipeName, url: shareUrl }); } catch { /* dismissed */ }
+      return;
+    }
+    await navigator.clipboard.writeText(shareUrl);
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 1500);
   }
 
   async function handleDelete() {
@@ -238,9 +276,50 @@ export default function RecipeActions({
       {shareOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/40 backdrop-blur-sm" onClick={() => setShareOpen(false)}>
           <div className="bg-beige-50 border border-beige-200 rounded-sm shadow-card-hover w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
-            <h3 className="font-display text-2xl text-maroon-900 mb-2">Share this recipe</h3>
-            <p className="text-sm text-beige-700 mb-5">
-              Enter the email of someone with a Sufra account. They get read-only access.
+            <h3 className="font-display text-2xl text-maroon-900 mb-5">Share this recipe</h3>
+
+            <div className="mb-6 pb-6 border-b border-beige-200">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-sm font-medium text-ink">Anyone with the link</p>
+                  <p className="text-sm text-beige-700 mt-0.5">
+                    {linkToken ? 'Anyone you send it to can read it. No account needed.' : 'For people without Sufra. Off until you turn it on.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={!!linkToken}
+                  aria-label="Share with anyone who has the link"
+                  onClick={handleLinkToggle}
+                  disabled={linkBusy}
+                  className={`relative flex-shrink-0 w-11 h-6 rounded-full transition disabled:opacity-60 ${linkToken ? 'bg-maroon-900' : 'bg-beige-200'}`}
+                >
+                  <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${linkToken ? 'translate-x-5' : ''}`} />
+                </button>
+              </div>
+              {linkToken && (
+                <div className="mt-4 flex gap-2">
+                  <input
+                    readOnly
+                    value={shareUrl}
+                    onFocus={e => e.currentTarget.select()}
+                    className="flex-1 min-w-0 px-3 py-2 bg-white border border-beige-200 rounded-sm text-sm text-ink/80 focus:outline-none focus:border-maroon-700"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopyLink}
+                    className="px-4 py-2 bg-maroon-900 text-beige-50 rounded-sm hover:bg-maroon-700 transition text-sm font-medium whitespace-nowrap"
+                  >
+                    {linkCopied ? 'Copied' : 'Copy link'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <p className="text-sm font-medium text-ink">Sufra friends</p>
+            <p className="text-sm text-beige-700 mt-0.5 mb-4">
+              Enter the email of someone with a Sufra account. It shows up in their library, read-only.
             </p>
 
             {shareStatus === 'done' ? (

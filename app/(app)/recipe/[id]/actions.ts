@@ -91,11 +91,80 @@ export async function forkRecipe(recipeId: string) {
 
   if (!original) throw new Error('Recipe not found');
 
-  // Insert the fork under the current user
+  const copyId = await insertCopy(supabase, user.id, original, original.recipe_ingredients ?? [], original.recipe_steps ?? []);
+  revalidatePath('/library');
+  redirect(`/recipe/${copyId}`);
+}
+
+/**
+ * Turn on the "anyone with the link" share for a recipe you own. Reuses the
+ * existing token so a link already sent keeps working.
+ */
+export async function enableShareLink(recipeId: string): Promise<string> {
+  const supabase = createServerSupabase();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error('Not authenticated');
+
+  const { data: recipe } = await supabase
+    .from('recipes')
+    .select('id, user_id, share_token')
+    .eq('id', recipeId)
+    .single();
+  if (!recipe || recipe.user_id !== user.id) throw new Error('You can only share your own recipes');
+  if (recipe.share_token) return recipe.share_token;
+
+  const token = crypto.randomUUID();
+  const { error } = await supabase
+    .from('recipes')
+    .update({ share_token: token })
+    .eq('id', recipeId)
+    .eq('user_id', user.id);
+  if (error) throw new Error(`Could not create link: ${error.message}`);
+
+  revalidatePath(`/recipe/${recipeId}`);
+  return token;
+}
+
+/** Turn the link off. Anyone holding the old link loses access at once. */
+export async function disableShareLink(recipeId: string) {
+  const supabase = createServerSupabase();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error('Not authenticated');
+
+  const { error } = await supabase
+    .from('recipes')
+    .update({ share_token: null })
+    .eq('id', recipeId)
+    .eq('user_id', user.id);
+  if (error) throw new Error(`Could not turn off link: ${error.message}`);
+  revalidatePath(`/recipe/${recipeId}`);
+}
+
+/** Save a copy of a recipe opened from a public share link. */
+export async function forkSharedRecipe(token: string) {
+  const supabase = createServerSupabase();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect(`/login?next=${encodeURIComponent(`/s/${token}`)}`);
+
+  const { data: shared } = await supabase.rpc('get_shared_recipe', { token });
+  if (!shared) throw new Error('This link is no longer active');
+
+  const copyId = await insertCopy(supabase, user.id, shared, shared.ingredients ?? [], shared.steps ?? []);
+  revalidatePath('/library');
+  redirect(`/recipe/${copyId}`);
+}
+
+async function insertCopy(
+  supabase: ReturnType<typeof createServerSupabase>,
+  userId: string,
+  original: any,
+  ingredients: any[],
+  steps: any[]
+): Promise<string> {
   const { data: copy, error } = await supabase
     .from('recipes')
     .insert({
-      user_id: user.id,
+      user_id: userId,
       name: original.name,
       author: original.author,
       author_handle: original.author_handle,
@@ -113,9 +182,8 @@ export async function forkRecipe(recipeId: string) {
 
   if (error || !copy) throw new Error(`Fork failed: ${error?.message}`);
 
-  // Copy ingredients
-  if (original.recipe_ingredients?.length) {
-    const ingRows = original.recipe_ingredients.map((ri: any) => ({
+  if (ingredients.length) {
+    await supabase.from('recipe_ingredients').insert(ingredients.map((ri: any) => ({
       recipe_id: copy.id,
       ingredient_id: ri.ingredient_id,
       display_name: ri.display_name,
@@ -124,22 +192,18 @@ export async function forkRecipe(recipeId: string) {
       prep_note: ri.prep_note,
       order_index: ri.order_index,
       raw_text: ri.raw_text
-    }));
-    await supabase.from('recipe_ingredients').insert(ingRows);
+    })));
   }
 
-  // Copy steps
-  if (original.recipe_steps?.length) {
-    const stepRows = original.recipe_steps.map((s: any) => ({
+  if (steps.length) {
+    await supabase.from('recipe_steps').insert(steps.map((s: any) => ({
       recipe_id: copy.id,
       step_number: s.step_number,
       content: s.content
-    }));
-    await supabase.from('recipe_steps').insert(stepRows);
+    })));
   }
 
-  revalidatePath('/library');
-  redirect(`/recipe/${copy.id}`);
+  return copy.id;
 }
 
 export async function signOut() {

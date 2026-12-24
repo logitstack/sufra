@@ -10,6 +10,12 @@ type Mode = 'signin' | 'signup' | 'confirm-sent';
 const inputClass =
   'w-full px-4 py-3 bg-beige-50 border border-beige-200 rounded-sm text-ink placeholder-beige-700/60 focus:outline-none focus:border-maroon-700 focus:ring-1 focus:ring-maroon-700 transition';
 
+/** Where to go after signing in: ?next= if it is a path on this site. */
+function nextPath() {
+  const next = new URLSearchParams(window.location.search).get('next');
+  return next && next.startsWith('/') && !next.startsWith('//') ? next : '/library';
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>('signin');
@@ -32,7 +38,7 @@ export default function LoginPage() {
       const supabase = createClient();
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
-      router.push('/library');
+      router.push(nextPath());
       router.refresh();
     } catch (err) {
       setErrorMsg(friendlySignIn(err));
@@ -55,7 +61,7 @@ export default function LoginPage() {
       // With email confirmation off (the intended setup), a session comes back
       // immediately and we're in — no email, no rate limits.
       if (data.session) {
-        router.push('/library');
+        router.push(nextPath());
         router.refresh();
         return;
       }

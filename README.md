@@ -9,7 +9,7 @@ Every feature you asked for, wired and working once Supabase + Anthropic are set
 - **Recipe ingestion** from links (NYT Cooking, Serious Eats, blogs), pasted text (Instagram captions, emailed recipes, anything), and photos (cookbook pages, handwritten cards, screenshots). The ingester uses schema.org JSON-LD first for clean structured sources, then falls back to Claude Sonnet 5.5 for vision and messy text.
 - **Library** sorted by cuisine OR by category (meat / vegetarian / baked goods / desserts / drinks) with search and filters. Every recipe is the same uniform layout: photo, byline, source link, ingredients list, numbered method, notes, tags.
 - **Multi-device**: data lives in Postgres via Supabase, sync is automatic. Same view on phone, laptop, tablet.
-- **Read-only sharing** by email. Recipients see a "Shared with you" badge and can fork into their own library with one tap.
+- **Read-only sharing** by link (anyone, no account) or by email. Recipients see a "Shared with you" badge and can fork into their own library with one tap.
 - **Meal planner**: pick recipes, set how many times you want each one and how many servings per time, generate a single aggregated grocery list.
 - **Pantry inventory** with categories (spices, produce, protein, dairy, grains, pantry, condiments). Add, edit, delete. Track expiration dates. Especially useful for spices that don't need re-buying often.
 - **Auto-update**: when you check items off your shopping list, they get added to your pantry. When you mark a recipe as cooked, ingredients get deducted from your pantry scaled by servings made. You can manually edit anytime.
@@ -237,7 +237,9 @@ Heart any recipe in the library or on its page to tell the suggestions what you 
 
 ### Sharing
 
-When you share a recipe:
+**With anyone (link):** in the Share dialog, turn on *Anyone with the link* and copy it (on a phone it opens the share sheet). The link opens a read-only page at `/s/<token>`: no account needed. Viewers who sign in or sign up from there can save a copy to their own library. Turning the switch off breaks the link at once; turning it back on gives a new one.
+
+**With Sufra users (email):** when you share a recipe by email:
 
 1. The recipient must already have a Sufra account (sharing tells you clearly if not)
 2. They see the recipe under "Shared with me" in their library with a maroon "Shared" badge
@@ -282,6 +284,7 @@ sufra/
 - `recipes` + `recipe_ingredients` + `recipe_steps` — the recipe itself, with ingredients linked to a canonical `ingredients` table for cross-recipe aggregation
 - `ingredient_aliases` — maps "evoo" / "extra-virgin olive oil" / etc. to the canonical entry
 - `recipe_shares` — many-to-many for read-only sharing
+- `recipes.share_token` — set when a public link is on; read through the `get_shared_recipe` function so RLS stays closed to logged-out visitors
 - `pantry` — your inventory, scoped to your user_id with RLS
 - `meal_plans` + `plan_items` — what you're planning to cook
 - `shopping_lists` + `shopping_items` — generated from plans, checking items adds to pantry

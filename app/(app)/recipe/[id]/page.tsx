@@ -170,7 +170,9 @@ export default async function RecipeDetailPage({ params }: { params: { id: strin
       <RecipeActions
         recipeId={recipe.id}
         isOwner={isOwner}
-        shareCount={shares.length}
+        shareCount={shares.length + (recipe.share_token ? 1 : 0)}
+        shareToken={isOwner ? recipe.share_token ?? null : null}
+        recipeName={recipe.name}
         defaultServings={recipe.servings_yield}
       />
     </main>
